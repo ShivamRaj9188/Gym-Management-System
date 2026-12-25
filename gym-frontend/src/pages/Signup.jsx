@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { signupUser } from "../services/AuthService";
+import { Field, Notice } from "../components/ui";
+import { useAction } from "../utils/useAction";
 
 const USERNAME_REGEX = /^[A-Za-z0-9._]+$/;
 const MIN_USERNAME_LENGTH = 3;
@@ -48,85 +50,47 @@ const validateSignup = (usernameInput, passwordInput) => {
 function Signup() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [status, run, setStatus] = useAction();
   const navigate = useNavigate();
 
   const handleSubmit = async e => {
     e.preventDefault();
-    setMessage("");
-    setError("");
-
-    const validationError = validateSignup(username, password);
-    if (validationError) {
-      setError(validationError);
+    const problem = validateSignup(username, password);
+    if (problem) {
+      setStatus({ text: problem, error: true });
       return;
     }
-
     setLoading(true);
-    try {
-      const data = await signupUser({
-        username: username.trim(),
-        password,
-      });
-      setMessage(data?.message || "Signup successful");
-      setTimeout(() => navigate("/login"), 800);
-    } catch (err) {
-      setError(err.response?.data?.message || "Signup failed");
-    } finally {
-      setLoading(false);
-    }
+    const ok = await run(() => signupUser({ username: username.trim(), password }));
+    setLoading(false);
+    if (ok) navigate("/login", { state: { created: true } });
   };
 
   return (
-    <section className="card border-0 shadow-sm">
-      <div className="card-body p-4">
-        <h2 className="h3 mb-3">Sign Up</h2>
-
-        <form className="col-12 col-md-6 col-lg-5" onSubmit={handleSubmit}>
-          <input
-            type="text"
-            className="form-control mb-3"
-            placeholder="Username"
-            value={username}
-            onChange={e => setUsername(e.target.value)}
-          />
-
-          <input
-            type="password"
-            className="form-control mb-2"
-            placeholder="Password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-          />
-
-          <small className="text-muted d-block mb-3">
-            Username: 3-20 chars, letters/numbers/._ | Password: 8-64 chars with uppercase, lowercase, number, special character.
-          </small>
-
-          <button className="btn btn-primary" type="submit" disabled={loading}>
-            {loading ? "Creating account..." : "Sign Up"}
-          </button>
+    <>
+      <nav className="topnav" aria-label="Main">
+        <Link to="/login" className="brand">Gym</Link>
+        <Link to="/login">Sign in</Link>
+      </nav>
+      <main className="auth">
+        <div className="stack">
+          <h1 className="title">Join the front desk.</h1>
+          <p className="lede">An admin approves new accounts before their first sign in.</p>
+        </div>
+        <form onSubmit={handleSubmit}>
+          <h2 className="heading">Create your account</h2>
+          <Notice status={status} />
+          <Field label="Username"><input className="input" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required /></Field>
+          <Field label="Password"><input type="password" className="input" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} required /></Field>
+          <p className="muted small">At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol.</p>
+          <div className="row">
+            <button type="submit" className="btn btn-block" disabled={loading}>{loading ? "Creating account" : "Create account"}</button>
+            <Link to="/login" className="btn-text">I have an account</Link>
+          </div>
         </form>
-
-        <p className="mt-3 mb-0">
-          Already have an account? <Link to="/login">Login</Link>
-        </p>
-
-        {message ? (
-          <div className="alert alert-success mt-3 mb-0" role="alert">
-            {message}
-          </div>
-        ) : null}
-
-        {error ? (
-          <div className="alert alert-danger mt-3 mb-0" role="alert">
-            {error}
-          </div>
-        ) : null}
-      </div>
-    </section>
+      </main>
+    </>
   );
 }
 

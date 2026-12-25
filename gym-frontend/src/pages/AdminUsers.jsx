@@ -1,163 +1,67 @@
 import { useEffect, useState } from "react";
 import { deleteUser, getUsers, unverifyUser, verifyUser } from "../services/AdminService";
-
-const getErrorMessage = error => error?.response?.data?.message || "Something went wrong. Please try again.";
+import { Loading, Notice, Pager } from "../components/ui";
+import { useAction } from "../utils/useAction";
 
 function AdminUsers() {
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [data, setData] = useState(null);
   const [page, setPage] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
-
-  const loadUsers = async (p = page) => {
-    const data = await getUsers(p);
-    setUsers(data.content || []);
-    setTotalPages(data.totalPages || 0);
-  };
+  const [reloads, setReloads] = useState(0);
+  const [status, run, setStatus] = useAction();
 
   useEffect(() => {
-    const init = async () => {
-      try {
-        setLoading(true);
-        await loadUsers(0);
-      } catch (err) {
-        setError(getErrorMessage(err));
-      } finally {
-        setLoading(false);
-      }
-    };
-    init();
-  }, []);
+    let current = true;
+    getUsers(page)
+      .then(res => { if (current) setData(res); })
+      .catch(() => {
+        if (current) setStatus({ text: "Users could not be loaded. Reload the page to try again.", error: true });
+      });
+    return () => { current = false; };
+  }, [page, reloads, setStatus]);
 
-  const clearMessages = () => {
-    setMessage("");
-    setError("");
+  const act = async (action, done) => {
+    if (await run(action, done)) setReloads(n => n + 1);
   };
 
-  const handleVerify = async id => {
-    clearMessages();
-    try {
-      await verifyUser(id);
-      setMessage("User verified.");
-      await loadUsers();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
+  const handleDelete = user => {
+    if (!window.confirm(`Delete the account ${user.username}?`)) return;
+    act(() => deleteUser(user.id), "Account deleted.");
   };
 
-  const handleUnverify = async id => {
-    clearMessages();
-    try {
-      await unverifyUser(id);
-      setMessage("User unverified.");
-      await loadUsers();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const handleDelete = async id => {
-    clearMessages();
-    try {
-      await deleteUser(id);
-      setMessage("User deleted.");
-      await loadUsers();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const handlePageChange = async newPage => {
-    clearMessages();
-    try {
-      setPage(newPage);
-      await loadUsers(newPage);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  if (loading) {
-    return (
-      <section className="card border-0 shadow-sm">
-        <div className="card-body p-4">Loading users...</div>
-      </section>
-    );
-  }
+  if (!data) return status ? <Notice status={status} /> : <Loading />;
 
   return (
-    <section className="card border-0 shadow-sm">
-      <div className="card-body p-4">
-        <h2 className="h3 mb-3">Admin Users</h2>
-
-        {message ? <div className="alert alert-success">{message}</div> : null}
-        {error ? <div className="alert alert-danger">{error}</div> : null}
-
-        <div className="table-responsive">
-          <table className="table table-sm align-middle">
-            <thead>
-              <tr>
-                <th>Username</th>
-                <th>Role</th>
-                <th>Verified</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map(user => (
-                <tr key={user.id}>
-                  <td>{user.username}</td>
-                  <td>{user.role || "USER"}</td>
-                  <td>{user.verified ? "Yes" : "No"}</td>
-                  <td>
-                    <div className="d-flex gap-1">
-                      {user.verified ? (
-                        <button className="btn btn-sm btn-outline-warning" onClick={() => handleUnverify(user.id)}>
-                          Unverify
-                        </button>
-                      ) : (
-                        <button className="btn btn-sm btn-outline-success" onClick={() => handleVerify(user.id)}>
-                          Verify
-                        </button>
-                      )}
-                      <button
-                        className="btn btn-sm btn-outline-danger"
-                        onClick={() => handleDelete(user.id)}
-                        disabled={(user.role || "").toUpperCase() === "ADMIN"}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {totalPages > 1 && (
-          <div className="pagination-controls">
-            <button
-              className="btn btn-sm btn-outline-secondary"
-              disabled={page === 0}
-              onClick={() => handlePageChange(page - 1)}
-            >
-              Prev
-            </button>
-            <span className="page-info">Page {page + 1} of {totalPages}</span>
-            <button
-              className="btn btn-sm btn-outline-secondary"
-              disabled={page >= totalPages - 1}
-              onClick={() => handlePageChange(page + 1)}
-            >
-              Next
-            </button>
-          </div>
-        )}
+    <>
+      <div className="stack">
+        <h1 className="title">Users</h1>
+        <p className="lede">New accounts can sign in once you approve them.</p>
       </div>
-    </section>
+      <Notice status={status} />
+      <section className="panel" aria-label="Users">
+        <ul className="rows wide">
+          {data.content.map(user => {
+            const admin = user.role?.toUpperCase() === "ADMIN";
+            return (
+              <li key={user.id}>
+                <span className="item">
+                  {user.username}
+                  <small className={user.verified ? "" : "warn"}>{admin ? "Admin" : user.verified ? "Approved" : "Waiting for approval"}</small>
+                </span>
+                {admin ? null : (
+                  <span className="actions">
+                    {user.verified
+                      ? <button type="button" className="btn-text" aria-label={`Block ${user.username}`} onClick={() => act(() => unverifyUser(user.id), `${user.username} can no longer sign in.`)}>Block</button>
+                      : <button type="button" className="btn-text" aria-label={`Approve ${user.username}`} onClick={() => act(() => verifyUser(user.id), `${user.username} can sign in now.`)}>Approve</button>}
+                    <button type="button" className="btn-text" aria-label={`Delete ${user.username}`} onClick={() => handleDelete(user)}>Delete</button>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <Pager page={page} totalPages={data.totalPages} onChange={setPage} />
+      </section>
+    </>
   );
 }
 

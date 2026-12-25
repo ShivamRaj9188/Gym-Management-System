@@ -17,18 +17,11 @@ class ErrorBoundary extends Component {
     render() {
         if (this.state.hasError) {
             return (
-                <section className="card border-0 shadow-sm">
-                    <div className="card-body p-4 text-center">
-                        <h2 className="h3 mb-3">Something went wrong</h2>
-                        <p className="text-muted mb-3">An unexpected error occurred. Please try refreshing the page.</p>
-                        <button
-                            className="btn btn-primary"
-                            onClick={() => window.location.reload()}
-                        >
-                            Refresh Page
-                        </button>
-                    </div>
-                </section>
+                <>
+                    <h1 className="title">Something went wrong.</h1>
+                    <p className="lede">Reload the page to try again.</p>
+                    <div><button type="button" className="btn" onClick={() => window.location.reload()}>Reload</button></div>
+                </>
             );
         }
 

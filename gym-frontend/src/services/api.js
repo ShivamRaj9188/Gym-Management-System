@@ -1,7 +1,11 @@
 import axios from "axios";
 import { getAuthToken, getStoredUser, logoutUser } from "./AuthService";
 
-const API_BASE = "https://shivam9188-gym-backend.hf.space/api";
+const API_BASE = import.meta.env.VITE_API_BASE || "https://shivam9188-gym-backend.hf.space/api";
+
+export const getErrorMessage = error =>
+  error?.response?.data?.message ||
+  (error?.response ? "Something went wrong. Try again in a moment." : "The server is not responding. Try again in a minute.");
 
 const apiClient = axios.create({
   baseURL: API_BASE,

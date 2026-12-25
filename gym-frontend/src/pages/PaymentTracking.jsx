@@ -1,430 +1,187 @@
 import { useEffect, useState } from "react";
 import { getMembers } from "../services/MemberService";
-import { getPayments, getPaymentsByMember, getPaymentsByStatus, createPayment, updatePaymentStatus, deletePayment } from "../services/PaymentService";
+import {
+  createPayment, deletePayment, getPayments, getPaymentsByMember, getPaymentsByStatus, updatePaymentStatus,
+} from "../services/PaymentService";
 import { getActivePlans } from "../services/PlanService";
 import { isAdmin } from "../services/AuthService";
-import { isValidPaymentMethod, isValidPaymentStatus } from "../utils/validators";
+import { Field, Loading, Notice, Pager, Sheet } from "../components/ui";
+import { formatDate, rupees, today } from "../utils/format";
+import { useAction } from "../utils/useAction";
 
-const emptyPaymentForm = {
-  memberId: "",
-  planId: "",
-  amount: "",
-  paymentDate: "",
-  status: "PENDING",
-  paymentMethod: "",
-  dueDate: "",
-};
+const STATUSES = [["PENDING", "Pending"], ["PAID", "Paid"], ["FAILED", "Failed"]];
+const METHODS = [["CASH", "Cash"], ["CARD", "Card"], ["UPI", "UPI"]];
+const year = new Date().getFullYear();
 
-const getErrorMessage = error => error?.response?.data?.message || "Something went wrong. Please try again.";
-const getCurrentYear = () => new Date().getFullYear();
-const isPastYearPayment = dateString => {
-  if (!dateString) return false;
-  const year = new Date(dateString).getFullYear();
-  return year < getCurrentYear();
-};
-const isCurrentYear = dateString => {
-  if (!dateString) return false;
-  return new Date(dateString).getFullYear() === getCurrentYear();
-};
-const getYearStart = () => `${getCurrentYear()}-01-01`;
-const getYearEnd = () => `${getCurrentYear()}-12-31`;
-
-function PaymentTracking() {
-  const [payments, setPayments] = useState([]);
-  const [members, setMembers] = useState([]);
-  const [plans, setPlans] = useState([]);
-  const [form, setForm] = useState(emptyPaymentForm);
-  const [paymentErrors, setPaymentErrors] = useState({});
-  const [statusFilter, setStatusFilter] = useState("");
-  const [memberFilter, setMemberFilter] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-
-  const loadInitialData = async () => {
-    const [paymentRes, memberRes, planRes] = await Promise.all([getPayments(), getMembers(0, 100), getActivePlans()]);
-    setPayments(paymentRes.content || paymentRes);
-    setMembers(memberRes.content || memberRes);
-    setPlans(planRes);
-  };
-
-  useEffect(() => {
-    const initialize = async () => {
-      try {
-        setLoading(true);
-        await loadInitialData();
-      } catch (err) {
-        setError(getErrorMessage(err));
-      } finally {
-        setLoading(false);
-      }
-    };
-    initialize();
-  }, []);
-
-  const clearMessages = () => {
-    setMessage("");
-    setError("");
-    setPaymentErrors({});
-  };
-
-  const refreshPaymentsWithFilters = async () => {
-    if (memberFilter) {
-      const data = await getPaymentsByMember(Number(memberFilter));
-      setPayments(data);
-      return;
-    }
-    if (statusFilter) {
-      const data = await getPaymentsByStatus(statusFilter);
-      setPayments(data);
-      return;
-    }
-    const data = await getPayments();
-    setPayments(data.content || data);
-  };
-
-  const handleCreatePayment = async e => {
-    e.preventDefault();
-    clearMessages();
-    try {
-      const nextPaymentErrors = {};
-      if (!form.memberId || !form.planId || !form.amount || !form.paymentDate || !form.status) {
-        if (!form.memberId) nextPaymentErrors.memberId = "Member is required.";
-        if (!form.planId) nextPaymentErrors.planId = "Plan is required.";
-        if (!form.amount) nextPaymentErrors.amount = "Amount is required.";
-        if (!form.paymentDate) nextPaymentErrors.paymentDate = "Payment date is required.";
-        if (!form.status) nextPaymentErrors.status = "Status is required.";
-        setPaymentErrors(nextPaymentErrors);
-        setError("Member, plan, amount, date, and status are required.");
-        return;
-      }
-      const amount = Number(form.amount);
-      if (!Number.isFinite(amount) || amount <= 0) {
-        nextPaymentErrors.amount = "Amount must be greater than zero.";
-        setPaymentErrors(nextPaymentErrors);
-        setError(nextPaymentErrors.amount);
-        return;
-      }
-      const selectedPlan = plans.find(plan => Number(plan.id) === Number(form.planId));
-      if (selectedPlan && amount < Number(selectedPlan.price)) {
-        nextPaymentErrors.amount = `Amount cannot be less than selected plan price (Rs ${selectedPlan.price}).`;
-        setPaymentErrors(nextPaymentErrors);
-        setError(nextPaymentErrors.amount);
-        return;
-      }
-      if (!isCurrentYear(form.paymentDate)) {
-        nextPaymentErrors.paymentDate = "Only current year payments are allowed.";
-        setPaymentErrors(nextPaymentErrors);
-        setError(nextPaymentErrors.paymentDate);
-        return;
-      }
-      if (!isValidPaymentStatus(form.status)) {
-        nextPaymentErrors.status = "Invalid payment status.";
-        setPaymentErrors(nextPaymentErrors);
-        setError(nextPaymentErrors.status);
-        return;
-      }
-      const normalizedMethod = form.paymentMethod.trim();
-      if (normalizedMethod && !isValidPaymentMethod(normalizedMethod)) {
-        nextPaymentErrors.paymentMethod = "Payment method must be CASH, CARD, or UPI.";
-        setPaymentErrors(nextPaymentErrors);
-        setError(nextPaymentErrors.paymentMethod);
-        return;
-      }
-      if (form.dueDate && form.dueDate < form.paymentDate) {
-        nextPaymentErrors.dueDate = "Due date cannot be before payment date.";
-        setPaymentErrors(nextPaymentErrors);
-        setError(nextPaymentErrors.dueDate);
-        return;
-      }
-
-      await createPayment({
-        memberId: Number(form.memberId),
-        planId: Number(form.planId),
-        amount,
-        paymentDate: form.paymentDate,
-        status: form.status,
-        paymentMethod: normalizedMethod || null,
-        dueDate: form.dueDate || null,
-      });
-
-      setForm(emptyPaymentForm);
-      setMessage("Payment created.");
-      await refreshPaymentsWithFilters();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const handleStatusUpdate = async (payment, status) => {
-    clearMessages();
-    try {
-      if (isPastYearPayment(payment.paymentDate)) {
-        setError("Cannot update status for last year payments.");
-        return;
-      }
-      if (!isValidPaymentStatus(status)) {
-        setError("Invalid payment status.");
-        return;
-      }
-      await updatePaymentStatus(payment.id, status);
-      setMessage("Payment status updated.");
-      await refreshPaymentsWithFilters();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const handleDelete = async id => {
-    clearMessages();
-    try {
-      await deletePayment(id);
-      setMessage("Payment deleted.");
-      await refreshPaymentsWithFilters();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const applyFilters = async () => {
-    clearMessages();
-    try {
-      await refreshPaymentsWithFilters();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const clearFilters = async () => {
-    clearMessages();
-    setStatusFilter("");
-    setMemberFilter("");
-    try {
-      const data = await getPayments();
-      setPayments(data.content || data);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  if (loading) {
-    return (
-      <section className="card border-0 shadow-sm">
-        <div className="card-body p-4">Loading payments...</div>
-      </section>
-    );
+async function fetchPayments(member, status, page) {
+  if (member) {
+    const rows = await getPaymentsByMember(Number(member));
+    return { rows: status ? rows.filter(r => r.status === status) : rows, totalPages: 1 };
   }
+  if (status) return { rows: await getPaymentsByStatus(status), totalPages: 1 };
+  const data = await getPayments(page);
+  return { rows: data.content, totalPages: data.totalPages };
+}
+
+function PaymentForm({ members, plans, onSave, onClose }) {
+  const [form, setForm] = useState({
+    memberId: "", planId: "", amount: "", paymentDate: today(), status: "PENDING", paymentMethod: "", dueDate: "",
+  });
+  const [status, run] = useAction();
+  const set = key => e => setForm(prev => ({ ...prev, [key]: e.target.value }));
+  const plan = plans.find(p => p.id === Number(form.planId));
+
+  const choosePlan = e => {
+    const next = plans.find(p => p.id === Number(e.target.value));
+    setForm(prev => ({ ...prev, planId: e.target.value, amount: next ? next.price : prev.amount }));
+  };
+
+  const handleSubmit = async e => {
+    e.preventDefault();
+    const ok = await run(() => createPayment({
+      memberId: Number(form.memberId),
+      planId: Number(form.planId),
+      amount: Number(form.amount),
+      paymentDate: form.paymentDate,
+      status: form.status,
+      paymentMethod: form.paymentMethod || null,
+      dueDate: form.dueDate || null,
+    }));
+    if (ok) onSave("Payment added.");
+  };
 
   return (
-    <section className="card border-0 shadow-sm">
-      <div className="card-body p-4">
-        <h2 className="h3 mb-3">Payment Tracking</h2>
-
-        {message ? <div className="alert alert-success">{message}</div> : null}
-        {error ? <div className="alert alert-danger">{error}</div> : null}
-
-        <div className="row g-4">
-          <div className="col-12 col-xl-5">
-            <div className="card border-0 bg-body-tertiary mb-3">
-              <div className="card-body">
-                <h3 className="h5 mb-3">Create Payment</h3>
-                <form onSubmit={handleCreatePayment}>
-                  <select
-                    className={`form-select mb-2 ${paymentErrors.memberId ? "is-invalid" : ""}`}
-                    value={form.memberId}
-                    onChange={e => setForm(prev => ({ ...prev, memberId: e.target.value }))}
-                  >
-                    <option value="">Select member</option>
-                    {members.map(member => (
-                      <option key={member.id} value={member.id}>
-                        {member.name}
-                      </option>
-                    ))}
-                  </select>
-                  {paymentErrors.memberId ? <div className="invalid-feedback d-block mb-2">{paymentErrors.memberId}</div> : null}
-                  <select
-                    className={`form-select mb-2 ${paymentErrors.planId ? "is-invalid" : ""}`}
-                    value={form.planId}
-                    onChange={e => setForm(prev => ({ ...prev, planId: e.target.value }))}
-                  >
-                    <option value="">Select plan</option>
-                    {plans.map(plan => (
-                      <option key={plan.id} value={plan.id}>
-                        {plan.name}
-                      </option>
-                    ))}
-                  </select>
-                  {paymentErrors.planId ? <div className="invalid-feedback d-block mb-2">{paymentErrors.planId}</div> : null}
-                  <div className="row g-2 mb-2">
-                    <div className="col-6">
-                      <input
-                        type="number"
-                        min="1"
-                        step="0.01"
-                        className={`form-control ${paymentErrors.amount ? "is-invalid" : ""}`}
-                        placeholder="Amount"
-                        value={form.amount}
-                        onChange={e => setForm(prev => ({ ...prev, amount: e.target.value }))}
-                      />
-                      {paymentErrors.amount ? <div className="invalid-feedback d-block">{paymentErrors.amount}</div> : null}
-                    </div>
-                    <div className="col-6">
-                      <select
-                        className={`form-select ${paymentErrors.status ? "is-invalid" : ""}`}
-                        value={form.status}
-                        onChange={e => setForm(prev => ({ ...prev, status: e.target.value }))}
-                      >
-                        <option value="PENDING">PENDING</option>
-                        <option value="PAID">PAID</option>
-                        <option value="FAILED">FAILED</option>
-                      </select>
-                      {paymentErrors.status ? <div className="invalid-feedback d-block">{paymentErrors.status}</div> : null}
-                    </div>
-                  </div>
-                  <div className="row g-2 mb-2">
-                    <div className="col-6">
-                      <label className="form-label mb-1">Payment Date</label>
-                      <input
-                        type="date"
-                        className={`form-control ${paymentErrors.paymentDate ? "is-invalid" : ""}`}
-                        min={getYearStart()}
-                        max={getYearEnd()}
-                        value={form.paymentDate}
-                        onChange={e => setForm(prev => ({ ...prev, paymentDate: e.target.value }))}
-                      />
-                      {paymentErrors.paymentDate ? (
-                        <div className="invalid-feedback d-block">{paymentErrors.paymentDate}</div>
-                      ) : null}
-                    </div>
-                    <div className="col-6">
-                      <label className="form-label mb-1">Due Date</label>
-                      <input
-                        type="date"
-                        className={`form-control ${paymentErrors.dueDate ? "is-invalid" : ""}`}
-                        min={form.paymentDate || undefined}
-                        value={form.dueDate}
-                        onChange={e => setForm(prev => ({ ...prev, dueDate: e.target.value }))}
-                      />
-                      {paymentErrors.dueDate ? <div className="invalid-feedback d-block">{paymentErrors.dueDate}</div> : null}
-                    </div>
-                  </div>
-                  <input
-                    className={`form-control mb-3 ${paymentErrors.paymentMethod ? "is-invalid" : ""}`}
-                    placeholder="Payment method (CASH/CARD/UPI)"
-                    maxLength={10}
-                    value={form.paymentMethod}
-                    onChange={e => setForm(prev => ({ ...prev, paymentMethod: e.target.value.toUpperCase() }))}
-                  />
-                  {paymentErrors.paymentMethod ? (
-                    <div className="invalid-feedback d-block mb-3">{paymentErrors.paymentMethod}</div>
-                  ) : null}
-                  <button type="submit" className="btn btn-primary">
-                    Create Payment
-                  </button>
-                </form>
-              </div>
-            </div>
-
-            <div className="card border-0 bg-body-tertiary">
-              <div className="card-body">
-                <h3 className="h5 mb-3">Filters</h3>
-                <label className="form-label mb-1">Member</label>
-                <select
-                  className="form-select mb-2"
-                  value={memberFilter}
-                  onChange={e => setMemberFilter(e.target.value)}
-                >
-                  <option value="">All members</option>
-                  {members.map(member => (
-                    <option key={member.id} value={member.id}>
-                      {member.name}
-                    </option>
-                  ))}
-                </select>
-                <label className="form-label mb-1">Status</label>
-                <select
-                  className="form-select mb-3"
-                  value={statusFilter}
-                  onChange={e => setStatusFilter(e.target.value)}
-                >
-                  <option value="">All statuses</option>
-                  <option value="PENDING">PENDING</option>
-                  <option value="PAID">PAID</option>
-                  <option value="FAILED">FAILED</option>
-                </select>
-                <button className="btn btn-outline-primary me-2" onClick={applyFilters}>
-                  Apply
-                </button>
-                <button className="btn btn-outline-secondary" onClick={clearFilters}>
-                  Reset
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="col-12 col-xl-7">
-            <div className="table-responsive">
-              <table className="table table-sm align-middle">
-                <thead>
-                  <tr>
-                    <th>Member</th>
-                    <th>Plan</th>
-                    <th>Amount</th>
-                    <th>Date</th>
-                    <th>Status</th>
-                    <th>Set Status</th>
-                    {isAdmin() ? <th>Delete</th> : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {payments.map(payment => (
-                    <tr key={payment.id}>
-                      <td>{payment.memberName}</td>
-                      <td>{payment.planName}</td>
-                      <td>Rs {payment.amount}</td>
-                      <td>{payment.paymentDate}</td>
-                      <td>{payment.status}</td>
-                      <td>
-                        <div className="d-flex gap-1">
-                          <button
-                            className="btn btn-sm btn-outline-success"
-                            onClick={() => handleStatusUpdate(payment, "PAID")}
-                            disabled={isPastYearPayment(payment.paymentDate)}
-                          >
-                            PAID
-                          </button>
-                          <button
-                            className="btn btn-sm btn-outline-warning"
-                            onClick={() => handleStatusUpdate(payment, "PENDING")}
-                            disabled={isPastYearPayment(payment.paymentDate)}
-                          >
-                            PENDING
-                          </button>
-                          <button
-                            className="btn btn-sm btn-outline-danger"
-                            onClick={() => handleStatusUpdate(payment, "FAILED")}
-                            disabled={isPastYearPayment(payment.paymentDate)}
-                          >
-                            FAILED
-                          </button>
-                        </div>
-                      </td>
-                      {isAdmin() ? (
-                        <td>
-                          <button className="btn btn-sm btn-outline-danger" onClick={() => handleDelete(payment.id)}>
-                            Delete
-                          </button>
-                        </td>
-                      ) : null}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+    <Sheet label="Add a payment" onClose={onClose}>
+      <form className="form" onSubmit={handleSubmit}>
+        <h2 className="heading">Add a payment</h2>
+        <Notice status={status} />
+        <div className="form-grid">
+          <Field label="Member">
+            <select className="input" value={form.memberId} onChange={set("memberId")} required>
+              <option value="">Choose a member</option>
+              {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Plan">
+            <select className="input" value={form.planId} onChange={choosePlan} required>
+              <option value="">Choose a plan</option>
+              {plans.map(p => <option key={p.id} value={p.id}>{p.name}, {rupees(p.price)}</option>)}
+            </select>
+          </Field>
+          <Field label={plan ? `Amount, at least ${rupees(plan.price)}` : "Amount in rupees"}>
+            <input type="number" className="input" min={plan?.price ?? 1} step="0.01" value={form.amount} onChange={set("amount")} required />
+          </Field>
+          <Field label="Status">
+            <select className="input" value={form.status} onChange={set("status")}>
+              {STATUSES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+            </select>
+          </Field>
+          <Field label="Payment date">
+            <input type="date" className="input" min={`${year}-01-01`} max={`${year}-12-31`} value={form.paymentDate} onChange={set("paymentDate")} required />
+          </Field>
+          <Field label="Due date, optional">
+            <input type="date" className="input" min={form.paymentDate || undefined} value={form.dueDate} onChange={set("dueDate")} />
+          </Field>
+          <Field label="Paid by, optional">
+            <select className="input" value={form.paymentMethod} onChange={set("paymentMethod")}>
+              <option value="">Not set</option>
+              {METHODS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+            </select>
+          </Field>
         </div>
+        <div className="row">
+          <button type="submit" className="btn">Add payment</button>
+          <button type="button" className="btn-text" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function PaymentTracking() {
+  const [list, setList] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [plans, setPlans] = useState([]);
+  const [filter, setFilter] = useState({ member: "", status: "", page: 0 });
+  const [adding, setAdding] = useState(false);
+  const [reloads, setReloads] = useState(0);
+  const [status, run, setStatus] = useAction();
+
+  useEffect(() => {
+    getMembers(0, 100).then(res => setMembers(res.content)).catch(() => {});
+    getActivePlans().then(setPlans).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    fetchPayments(filter.member, filter.status, filter.page)
+      .then(next => { if (current) setList(next); })
+      .catch(() => {
+        if (!current) return;
+        setList({ rows: [], totalPages: 0 });
+        setStatus({ text: "Payments could not be loaded. Reload the page to try again.", error: true });
+      });
+    return () => { current = false; };
+  }, [filter, reloads, setStatus]);
+
+  const act = async (action, done) => {
+    await run(action, done);
+    setReloads(n => n + 1);
+  };
+
+  const handleDelete = payment => {
+    if (!window.confirm(`Delete ${payment.memberName}'s payment of ${rupees(payment.amount)}?`)) return;
+    act(() => deletePayment(payment.id), "Payment deleted.");
+  };
+
+  if (!list) return <Loading />;
+
+  return (
+    <>
+      <header className="page-head">
+        <h1 className="title">Payments</h1>
+        <button type="button" className="btn btn-block" onClick={() => setAdding(true)}>Add a payment</button>
+      </header>
+      <Notice status={status} />
+      <div className="row">
+        <div className="seg" role="group" aria-label="Status">
+          {[["", "All"], ...STATUSES].map(([value, text]) => (
+            <button key={value} type="button" aria-pressed={filter.status === value} onClick={() => setFilter({ ...filter, status: value, page: 0 })}>{text}</button>
+          ))}
+        </div>
+        <select className="input" style={{ width: "auto" }} aria-label="Member" value={filter.member} onChange={e => setFilter({ ...filter, member: e.target.value, page: 0 })}>
+          <option value="">Everyone</option>
+          {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
       </div>
-    </section>
+      <section className="panel" aria-label="Payments">
+        {list.rows.length === 0 ? <p className="empty">No payments to show.</p> : (
+          <ul className="rows wide">
+            {list.rows.map(p => (
+              <li key={p.id}>
+                <span className="item">
+                  {p.memberName}, <span className="num">{rupees(p.amount)}</span>
+                  <small>{p.planName}, {formatDate(p.paymentDate)}{p.status !== "PAID" && p.dueDate ? `, due ${formatDate(p.dueDate)}` : ""}</small>
+                </span>
+                <span className="actions">
+                  <select className={`input ${p.status === "PAID" ? "" : "warn"}`} aria-label={`Status of ${p.memberName}'s payment`} value={p.status}
+                    disabled={Number(p.paymentDate?.slice(0, 4)) < year}
+                    onChange={e => act(() => updatePaymentStatus(p.id, e.target.value), "Status saved.")}>
+                    {STATUSES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                  </select>
+                  {isAdmin() ? <button type="button" className="btn-text" aria-label={`Delete ${p.memberName}'s payment`} onClick={() => handleDelete(p)}>Delete</button> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Pager page={filter.page} totalPages={list.totalPages} onChange={page => setFilter({ ...filter, page })} />
+      </section>
+      {adding ? (
+        <PaymentForm members={members} plans={plans} onClose={() => setAdding(false)}
+          onSave={text => { setAdding(false); setStatus({ text }); setReloads(n => n + 1); }} />
+      ) : null}
+    </>
   );
 }
 

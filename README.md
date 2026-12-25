@@ -7,23 +7,35 @@ The application operates on a decoupled architecture utilizing a Spring Boot RES
 **Backend API:** `https://shivam9188-gym-backend.hf.space`
 **API Documentation (Swagger):** `https://shivam9188-gym-backend.hf.space/swagger-ui/index.html`
 
-## Website Preview
+## Screenshots
 
-The following interface previews highlight the production dashboard experience and membership management workflow.
+Sign in with the demo account to try it: `admin` / `admin123`.
 
-### Dashboard Overview
+### Today
+Check-ins by hour, payments due and who just came in.
 
-![Dashboard Overview](docs/previews/dashboard-overview.svg)
+![Gym dashboard with check-ins by hour, payments due and recent check-ins](docs/screenshots/today.png)
 
-### Member Plans & Member Management
+### Attendance
+![Checking a member in and the list of visits](docs/screenshots/attendance.png)
 
-![Member Plans and Member Management](docs/previews/member-plans.svg)
+### Payments
+![Payments list with status filters](docs/screenshots/payments.png)
+
+### Members and plans
+![Members list](docs/screenshots/members.png)
+
+### Sign in
+![Gym sign in page](docs/screenshots/login.png)
+
+### On a phone
+<img src="docs/screenshots/phone.png" alt="Gym dashboard on a phone" width="300" />
 
 ## 1. System Architecture
 
 The application is engineered using the following technology stack:
 
-- **Frontend:** React 19, Vite, React Router, Axios, Bootstrap 5. Deployed statically on Vercel.
+- **Frontend:** React 19, Vite, React Router, Axios, and a small custom stylesheet. Deployed statically on Vercel.
 - **Backend:** Java 17, Spring Boot 3.5.x, Spring Security, Spring Data JPA, Caffeine Cache (with granular TTLs). Containerized and deployed on Hugging Face Spaces.
 - **Database:** PostgreSQL. Hosted on Supabase utilizing HikariCP with an optimized connection pool (10) and Keep-Alive mechanisms.
 - **Security:** Stateless JSON Web Token (JWT) architecture leveraging `jjwt`.
@@ -31,7 +43,7 @@ The application is engineered using the following technology stack:
 ## 2. Core Functional Modules
 
 - **Authentication & Security:** JWT-driven access control featuring secure Refresh Token rotation, programmatic Rate Limiting, and XSS payload sanitization.
-- **Administrative Control:** Dedicated workflows mapping to the `ROLE_ADMIN` authority, handling user verification, suspension, and account termination.
+- **Administrative Control:** Dedicated workflows mapping to the `ROLE_ADMIN` authority, handling user verification, suspension, and account termination. A suspended user loses access immediately.
 - **Operational Dashboard:** Real-time aggregation of active memberships, daily check-ins, trainer assignments, and revenue metrics (Hardware-optimized with Caffeine in-memory caching).
 - **Member & Subscription Management:** Full paginated CRUD operations managing the association between registered members and their active subscription tiers.
 - **Trainer Allocation:** Bidirectional mapping associating specialized trainers with respective gym members.
@@ -68,8 +80,8 @@ Ensure the following variables are injected into the production container (Space
 *Note: The backend utilizes Spring Boot's `ddl-auto: update` configuration in the primary production profile to dynamically ensure database schema correctness upon deployment.*
 
 ### Frontend Requirements (Vercel)
-Ensure the following variable is defined during the static build phase:
-- `VITE_API_URL`: The fully qualified URI to the backend REST API, terminating with the base path (`https://shivam9188-gym-backend.hf.space/api`).
+No variables are required. To use another backend, for example during local development, set:
+- `VITE_API_BASE`: The backend URL including the base path (for example `http://localhost:9999/api`). Defaults to `https://shivam9188-gym-backend.hf.space/api`.
 
 ## 6. Local Build Instructions
 

@@ -1,7 +1,7 @@
 import apiClient from "./api";
 
 export const getAttendance = async (page = 0, size = 10) => {
-  const response = await apiClient.get(`/attendance?page=${page}&size=${size}`);
+  const response = await apiClient.get(`/attendance?page=${page}&size=${size}&sort=id`);
   return response.data;
 };
 

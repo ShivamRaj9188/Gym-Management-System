@@ -1,556 +1,198 @@
 import { useEffect, useState } from "react";
-import { createMember, deleteMember, getMembers, updateMember, exportMembersToExcel, exportMembersToPdf } from "../services/MemberService";
+import {
+  createMember, deleteMember, exportMembersToExcel, exportMembersToPdf, getMembers, updateMember,
+} from "../services/MemberService";
 import { createPlan, deletePlan, getActivePlans, getPlans, updatePlan } from "../services/PlanService";
 import { isAdmin } from "../services/AuthService";
-import { isValidEmail, isValidName, isValidPhone, isValidPlanName } from "../utils/validators";
+import { Field, Loading, Notice, Pager, Sheet } from "../components/ui";
+import { plural, rupees } from "../utils/format";
+import { useAction } from "../utils/useAction";
+import { checkMember, checkPlan, hasErrors } from "../utils/validators";
 
-const emptyPlanForm = {
-  name: "",
-  description: "",
-  durationMonths: 1,
-  price: 0,
-  active: true,
-};
+function MemberForm({ member, plans, onSave, onClose }) {
+  const [form, setForm] = useState({
+    name: member.name || "", email: member.email || "", phone: member.phone || "",
+    planId: member.planId ?? "", active: member.active ?? true,
+  });
+  const [errors, setErrors] = useState({});
+  const [status, run] = useAction();
+  const set = key => e => setForm(prev => ({ ...prev, [key]: e.target.value }));
 
-const emptyMemberForm = {
-  name: "",
-  email: "",
-  phone: "",
-  planId: "",
-  active: true,
-};
-
-const getErrorMessage = error => error?.response?.data?.message || "Something went wrong. Please try again.";
-
-function MemberPlans() {
-  const [plans, setPlans] = useState([]);
-  const [activePlans, setActivePlans] = useState([]);
-  const [members, setMembers] = useState([]);
-  const [planForm, setPlanForm] = useState(emptyPlanForm);
-  const [memberForm, setMemberForm] = useState(emptyMemberForm);
-  const [editingPlanId, setEditingPlanId] = useState(null);
-  const [editingMemberId, setEditingMemberId] = useState(null);
-  const [planErrors, setPlanErrors] = useState({});
-  const [memberErrors, setMemberErrors] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [planPage, setPlanPage] = useState(0);
-  const [planTotalPages, setPlanTotalPages] = useState(0);
-  const [memberPage, setMemberPage] = useState(0);
-  const [memberTotalPages, setMemberTotalPages] = useState(0);
-
-  const loadData = async (pp = planPage, mp = memberPage) => {
-    const [planRes, activePlanRes, memberRes] = await Promise.all([
-      getPlans(pp),
-      getActivePlans(),
-      getMembers(mp),
-    ]);
-    setPlans(planRes.content || []);
-    setPlanTotalPages(planRes.totalPages || 0);
-    setActivePlans(activePlanRes);
-    setMembers(memberRes.content || []);
-    setMemberTotalPages(memberRes.totalPages || 0);
-  };
-
-  useEffect(() => {
-    const initialize = async () => {
-      try {
-        setLoading(true);
-        await loadData();
-      } catch (err) {
-        setError(getErrorMessage(err));
-      } finally {
-        setLoading(false);
-      }
+  const handleSubmit = async e => {
+    e.preventDefault();
+    const payload = {
+      name: form.name.trim(),
+      email: form.email.trim().toLowerCase(),
+      phone: form.phone.trim(),
+      planId: form.planId ? Number(form.planId) : null,
+      active: form.active,
     };
-
-    initialize();
-  }, []);
-
-  const clearMessages = () => {
-    setError("");
-    setMessage("");
-    setPlanErrors({});
-    setMemberErrors({});
+    const found = checkMember(payload);
+    setErrors(found);
+    if (hasErrors(found)) return;
+    const ok = await run(() => (member.id ? updateMember(member.id, payload) : createMember(payload)));
+    if (ok) onSave(member.id ? "Member saved." : `${payload.name} is added.`);
   };
-
-  const handlePlanSubmit = async e => {
-    e.preventDefault();
-    clearMessages();
-    try {
-      const nextPlanErrors = {};
-      const payload = {
-        name: planForm.name.trim(),
-        description: planForm.description.trim(),
-        durationMonths: Number(planForm.durationMonths),
-        price: Number(planForm.price),
-        active: Boolean(planForm.active),
-      };
-
-      if (!payload.name) {
-        nextPlanErrors.name = "Plan name is required.";
-        setPlanErrors(nextPlanErrors);
-        setError(nextPlanErrors.name);
-        return;
-      }
-      if (!isValidPlanName(payload.name)) {
-        nextPlanErrors.name = "Plan name must be 2-60 letters and can include single spaces, apostrophes, or hyphens.";
-        setPlanErrors(nextPlanErrors);
-        setError(nextPlanErrors.name);
-        return;
-      }
-      if (!Number.isInteger(payload.durationMonths) || payload.durationMonths < 1 || payload.durationMonths > 60) {
-        nextPlanErrors.durationMonths = "Plan duration must be between 1 and 60 months.";
-        setPlanErrors(nextPlanErrors);
-        setError(nextPlanErrors.durationMonths);
-        return;
-      }
-      if (!Number.isFinite(payload.price) || payload.price < 1000) {
-        nextPlanErrors.price = "Plan price must be at least 1000.";
-        setPlanErrors(nextPlanErrors);
-        setError(nextPlanErrors.price);
-        return;
-      }
-
-      if (editingPlanId) {
-        await updatePlan(editingPlanId, payload);
-        setMessage("Plan updated.");
-      } else {
-        await createPlan(payload);
-        setMessage("Plan created.");
-      }
-
-      setPlanForm(emptyPlanForm);
-      setEditingPlanId(null);
-      await loadData();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const handlePlanEdit = plan => {
-    clearMessages();
-    setEditingPlanId(plan.id);
-    setPlanForm({
-      name: plan.name || "",
-      description: plan.description || "",
-      durationMonths: plan.durationMonths ?? 1,
-      price: plan.price ?? 0,
-      active: Boolean(plan.active),
-    });
-  };
-
-  const handlePlanDelete = async id => {
-    clearMessages();
-    try {
-      await deletePlan(id);
-      setMessage("Plan deleted.");
-      if (editingPlanId === id) {
-        setEditingPlanId(null);
-        setPlanForm(emptyPlanForm);
-      }
-      await loadData();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const handleMemberSubmit = async e => {
-    e.preventDefault();
-    clearMessages();
-    try {
-      const nextMemberErrors = {};
-      const payload = {
-        name: memberForm.name.trim(),
-        email: memberForm.email.trim().toLowerCase(),
-        phone: memberForm.phone.trim(),
-        planId: memberForm.planId ? Number(memberForm.planId) : null,
-        active: Boolean(memberForm.active),
-      };
-
-      if (!payload.name) {
-        nextMemberErrors.name = "Member name is required.";
-        setMemberErrors(nextMemberErrors);
-        setError(nextMemberErrors.name);
-        return;
-      }
-      if (!isValidName(payload.name)) {
-        nextMemberErrors.name = "Member name must be 2-60 letters and can include single spaces, apostrophes, or hyphens.";
-        setMemberErrors(nextMemberErrors);
-        setError(nextMemberErrors.name);
-        return;
-      }
-      if (!payload.email) {
-        nextMemberErrors.email = "Member email is required.";
-        setMemberErrors(nextMemberErrors);
-        setError(nextMemberErrors.email);
-        return;
-      }
-      if (!isValidEmail(payload.email)) {
-        nextMemberErrors.email = "Member email format is invalid.";
-        setMemberErrors(nextMemberErrors);
-        setError(nextMemberErrors.email);
-        return;
-      }
-      if (!payload.phone) {
-        nextMemberErrors.phone = "Member phone is required.";
-        setMemberErrors(nextMemberErrors);
-        setError(nextMemberErrors.phone);
-        return;
-      }
-      if (!isValidPhone(payload.phone)) {
-        nextMemberErrors.phone = "Member phone must be a valid 10-digit number starting with 6-9.";
-        setMemberErrors(nextMemberErrors);
-        setError(nextMemberErrors.phone);
-        return;
-      }
-      const duplicateMember = members.find(
-        member =>
-          member.id !== editingMemberId &&
-          ((member.email || "").toLowerCase() === payload.email || (member.phone || "") === payload.phone)
-      );
-      if (duplicateMember) {
-        if ((duplicateMember.email || "").toLowerCase() === payload.email) {
-          nextMemberErrors.email = "Member email already exists.";
-        } else {
-          nextMemberErrors.phone = "Member phone already exists.";
-        }
-        setMemberErrors(nextMemberErrors);
-        setError(nextMemberErrors.email || nextMemberErrors.phone);
-        return;
-      }
-
-      if (editingMemberId) {
-        await updateMember(editingMemberId, payload);
-        setMessage("Member updated.");
-      } else {
-        await createMember(payload);
-        setMessage("Member created.");
-      }
-
-      setMemberForm(emptyMemberForm);
-      setEditingMemberId(null);
-      await loadData();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const handleMemberEdit = member => {
-    clearMessages();
-    setEditingMemberId(member.id);
-    setMemberForm({
-      name: member.name || "",
-      email: member.email || "",
-      phone: member.phone || "",
-      planId: member.planId?.toString() || "",
-      active: Boolean(member.active),
-    });
-  };
-
-  const handleMemberDelete = async id => {
-    clearMessages();
-    try {
-      await deleteMember(id);
-      setMessage("Member deleted.");
-      if (editingMemberId === id) {
-        setEditingMemberId(null);
-        setMemberForm(emptyMemberForm);
-      }
-      await loadData();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  if (loading) {
-    return (
-      <section className="card border-0 shadow-sm">
-        <div className="card-body p-4">Loading members and plans...</div>
-      </section>
-    );
-  }
 
   return (
-    <section className="card border-0 shadow-sm">
-      <div className="card-body p-4">
-        <h2 className="h3 mb-3">Member Plans</h2>
-
-        {message ? <div className="alert alert-success">{message}</div> : null}
-        {error ? <div className="alert alert-danger">{error}</div> : null}
-
-        <div className="row g-4">
-          <div className="col-12 col-xl-6">
-            <div className="card border-0 bg-body-tertiary">
-              <div className="card-body">
-                <h3 className="h5 mb-3">{editingPlanId ? "Edit Plan" : "Create Plan"}</h3>
-                <form onSubmit={handlePlanSubmit}>
-                  <input
-                    className={`form-control mb-2 ${planErrors.name ? "is-invalid" : ""}`}
-                    placeholder="Plan name"
-                    maxLength={60}
-                    value={planForm.name}
-                    onChange={e => setPlanForm(prev => ({ ...prev, name: e.target.value }))}
-                  />
-                  {planErrors.name ? <div className="invalid-feedback d-block mb-2">{planErrors.name}</div> : null}
-                  <textarea
-                    className="form-control mb-2"
-                    placeholder="Description"
-                    rows={2}
-                    value={planForm.description}
-                    onChange={e => setPlanForm(prev => ({ ...prev, description: e.target.value }))}
-                  />
-                  <div className="row g-2 mb-2">
-                    <div className="col-6">
-                      <input
-                        type="number"
-                        min="1"
-                        max="60"
-                        className={`form-control ${planErrors.durationMonths ? "is-invalid" : ""}`}
-                        placeholder="Duration (months)"
-                        value={planForm.durationMonths}
-                        onChange={e => setPlanForm(prev => ({ ...prev, durationMonths: e.target.value }))}
-                      />
-                      {planErrors.durationMonths ? (
-                        <div className="invalid-feedback d-block">{planErrors.durationMonths}</div>
-                      ) : null}
-                    </div>
-                    <div className="col-6">
-                      <input
-                        type="number"
-                        min="1000"
-                        step="0.01"
-                        className={`form-control ${planErrors.price ? "is-invalid" : ""}`}
-                        placeholder="Price"
-                        value={planForm.price}
-                        onChange={e => setPlanForm(prev => ({ ...prev, price: e.target.value }))}
-                      />
-                      {planErrors.price ? <div className="invalid-feedback d-block">{planErrors.price}</div> : null}
-                    </div>
-                  </div>
-                  <div className="form-check mb-3">
-                    <input
-                      id="plan-active"
-                      type="checkbox"
-                      className="form-check-input"
-                      checked={planForm.active}
-                      onChange={e => setPlanForm(prev => ({ ...prev, active: e.target.checked }))}
-                    />
-                    <label className="form-check-label" htmlFor="plan-active">
-                      Active
-                    </label>
-                  </div>
-                  <button className="btn btn-primary me-2" type="submit">
-                    {editingPlanId ? "Update Plan" : "Create Plan"}
-                  </button>
-                  {editingPlanId ? (
-                    <button
-                      className="btn btn-outline-secondary"
-                      type="button"
-                      onClick={() => {
-                        setEditingPlanId(null);
-                        setPlanForm(emptyPlanForm);
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  ) : null}
-                </form>
-              </div>
-            </div>
-
-            <div className="table-responsive mt-3">
-              <table className="table table-sm align-middle">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Months</th>
-                    <th>Price</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {plans.map(plan => (
-                    <tr key={plan.id}>
-                      <td>{plan.name}</td>
-                      <td>{plan.durationMonths}</td>
-                      <td>Rs {plan.price}</td>
-                      <td>{plan.active ? "Active" : "Inactive"}</td>
-                      <td>
-                        <button className="btn btn-sm btn-outline-primary me-1" onClick={() => handlePlanEdit(plan)}>
-                          Edit
-                        </button>
-                        <button className="btn btn-sm btn-outline-danger" onClick={() => handlePlanDelete(plan.id)}>
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {planTotalPages > 1 && (
-              <div className="pagination-controls">
-                <button
-                  className="btn btn-sm btn-outline-secondary"
-                  disabled={planPage === 0}
-                  onClick={() => { setPlanPage(p => p - 1); loadData(planPage - 1, memberPage); }}
-                >
-                  Prev
-                </button>
-                <span className="page-info">Page {planPage + 1} of {planTotalPages}</span>
-                <button
-                  className="btn btn-sm btn-outline-secondary"
-                  disabled={planPage >= planTotalPages - 1}
-                  onClick={() => { setPlanPage(p => p + 1); loadData(planPage + 1, memberPage); }}
-                >
-                  Next
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="col-12 col-xl-6">
-            <div className="card border-0 bg-body-tertiary">
-              <div className="card-body">
-                <h3 className="h5 mb-3">{editingMemberId ? "Edit Member" : "Create Member"}</h3>
-                <form onSubmit={handleMemberSubmit}>
-                  <input
-                    className={`form-control mb-2 ${memberErrors.name ? "is-invalid" : ""}`}
-                    placeholder="Member name"
-                    maxLength={60}
-                    value={memberForm.name}
-                    onChange={e => setMemberForm(prev => ({ ...prev, name: e.target.value }))}
-                  />
-                  {memberErrors.name ? <div className="invalid-feedback d-block mb-2">{memberErrors.name}</div> : null}
-                  <div className="row g-2 mb-2">
-                    <div className="col-6">
-                      <input
-                        type="email"
-                        className={`form-control ${memberErrors.email ? "is-invalid" : ""}`}
-                        placeholder="Email"
-                        maxLength={254}
-                        value={memberForm.email}
-                        onChange={e => setMemberForm(prev => ({ ...prev, email: e.target.value }))}
-                      />
-                      {memberErrors.email ? <div className="invalid-feedback d-block">{memberErrors.email}</div> : null}
-                    </div>
-                    <div className="col-6">
-                      <input
-                        type="tel"
-                        className={`form-control ${memberErrors.phone ? "is-invalid" : ""}`}
-                        placeholder="Phone"
-                        maxLength={10}
-                        value={memberForm.phone}
-                        onChange={e => setMemberForm(prev => ({ ...prev, phone: e.target.value }))}
-                      />
-                      {memberErrors.phone ? <div className="invalid-feedback d-block">{memberErrors.phone}</div> : null}
-                    </div>
-                  </div>
-                  <select
-                    className="form-select mb-2"
-                    value={memberForm.planId}
-                    onChange={e => setMemberForm(prev => ({ ...prev, planId: e.target.value }))}
-                  >
-                    <option value="">No Plan</option>
-                    {activePlans.map(plan => (
-                      <option key={plan.id} value={plan.id}>
-                        {plan.name}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="form-check mb-3">
-                    <input
-                      id="member-active"
-                      type="checkbox"
-                      className="form-check-input"
-                      checked={memberForm.active}
-                      onChange={e => setMemberForm(prev => ({ ...prev, active: e.target.checked }))}
-                    />
-                    <label className="form-check-label" htmlFor="member-active">
-                      Active
-                    </label>
-                  </div>
-                  <button className="btn btn-primary me-2" type="submit">
-                    {editingMemberId ? "Update Member" : "Create Member"}
-                  </button>
-                  {editingMemberId ? (
-                    <button
-                      className="btn btn-outline-secondary"
-                      type="button"
-                      onClick={() => {
-                        setEditingMemberId(null);
-                        setMemberForm(emptyMemberForm);
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  ) : null}
-                </form>
-              </div>
-            </div>
-
-            {isAdmin() && (
-              <div className="card border-0 bg-body-tertiary mt-3">
-                <div className="card-body d-flex justify-content-between align-items-center">
-                  <span className="fw-medium">Export All Members Data</span>
-                  <div className="d-flex gap-2">
-                    <button className="btn btn-sm btn-outline-danger" onClick={() => exportMembersToPdf()}>
-                      Export PDF
-                    </button>
-                    <button className="btn btn-sm btn-outline-success" onClick={() => exportMembersToExcel()}>
-                      Export Excel
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="table-responsive mt-3">
-              <table className="table table-sm align-middle">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Plan</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {members.map(member => (
-                    <tr key={member.id}>
-                      <td>{member.name}</td>
-                      <td>{member.planName || "No Plan"}</td>
-                      <td>{member.active ? "Active" : "Inactive"}</td>
-                      <td>
-                        <button
-                          className="btn btn-sm btn-outline-primary me-1"
-                          onClick={() => handleMemberEdit(member)}
-                        >
-                          Edit
-                        </button>
-                        <button className="btn btn-sm btn-outline-danger" onClick={() => handleMemberDelete(member.id)}>
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {memberTotalPages > 1 && (
-              <div className="pagination-controls">
-                <button className="btn btn-sm btn-outline-secondary" disabled={memberPage === 0} onClick={() => { setMemberPage(p => p - 1); loadData(memberPage - 1); }}>Prev</button>
-                <span className="page-info">Page {memberPage + 1} of {memberTotalPages}</span>
-                <button className="btn btn-sm btn-outline-secondary" disabled={memberPage >= memberTotalPages - 1} onClick={() => { setMemberPage(p => p + 1); loadData(memberPage + 1); }}>Next</button>
-              </div>
-            )}
-          </div>
+    <Sheet label={member.id ? "Edit member" : "Add a member"} onClose={onClose}>
+      <form className="form" onSubmit={handleSubmit} noValidate>
+        <h2 className="heading">{member.id ? "Edit member" : "Add a member"}</h2>
+        <Notice status={status} />
+        <Field label="Name" error={errors.name}><input className="input" maxLength={60} value={form.name} onChange={set("name")} /></Field>
+        <div className="form-grid" style={{ alignItems: "start" }}>
+          <Field label="Email" error={errors.email}><input type="email" className="input" maxLength={254} value={form.email} onChange={set("email")} /></Field>
+          <Field label="Phone" error={errors.phone}><input type="tel" className="input" maxLength={10} value={form.phone} onChange={set("phone")} /></Field>
         </div>
-      </div>
-    </section>
+        <Field label="Plan">
+          <select className="input" value={form.planId} onChange={set("planId")}>
+            <option value="">No plan</option>
+            {plans.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </Field>
+        <label className="check"><input type="checkbox" checked={form.active} onChange={e => setForm(prev => ({ ...prev, active: e.target.checked }))} />Active member</label>
+        <div className="row">
+          <button type="submit" className="btn">{member.id ? "Save" : "Add member"}</button>
+          <button type="button" className="btn-text" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function PlanForm({ plan, onSave, onClose }) {
+  const [form, setForm] = useState({
+    name: plan.name || "", description: plan.description || "", durationMonths: plan.durationMonths ?? 1,
+    price: plan.price ?? 1000, active: plan.active ?? true,
+  });
+  const [errors, setErrors] = useState({});
+  const [status, run] = useAction();
+  const set = key => e => setForm(prev => ({ ...prev, [key]: e.target.value }));
+
+  const handleSubmit = async e => {
+    e.preventDefault();
+    const payload = {
+      name: form.name.trim(),
+      description: form.description.trim(),
+      durationMonths: Number(form.durationMonths),
+      price: Number(form.price),
+      active: form.active,
+    };
+    const found = checkPlan(payload);
+    setErrors(found);
+    if (hasErrors(found)) return;
+    const ok = await run(() => (plan.id ? updatePlan(plan.id, payload) : createPlan(payload)));
+    if (ok) onSave(plan.id ? "Plan saved." : `${payload.name} plan is added.`);
+  };
+
+  return (
+    <Sheet label={plan.id ? "Edit plan" : "Add a plan"} onClose={onClose}>
+      <form className="form" onSubmit={handleSubmit} noValidate>
+        <h2 className="heading">{plan.id ? "Edit plan" : "Add a plan"}</h2>
+        <Notice status={status} />
+        <Field label="Name" error={errors.name}><input className="input" maxLength={60} value={form.name} onChange={set("name")} /></Field>
+        <Field label="Description, optional"><textarea className="input" rows={2} value={form.description} onChange={set("description")} /></Field>
+        <div className="form-grid" style={{ alignItems: "start" }}>
+          <Field label="Length in months" error={errors.durationMonths}><input type="number" className="input" min={1} max={60} value={form.durationMonths} onChange={set("durationMonths")} /></Field>
+          <Field label="Price in rupees" error={errors.price}><input type="number" className="input" min={1000} step="0.01" value={form.price} onChange={set("price")} /></Field>
+        </div>
+        <label className="check"><input type="checkbox" checked={form.active} onChange={e => setForm(prev => ({ ...prev, active: e.target.checked }))} />Offered to new members</label>
+        <div className="row">
+          <button type="submit" className="btn">{plan.id ? "Save" : "Add plan"}</button>
+          <button type="button" className="btn-text" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function MemberPlans() {
+  const [data, setData] = useState(null);
+  const [memberPage, setMemberPage] = useState(0);
+  const [planPage, setPlanPage] = useState(0);
+  const [editing, setEditing] = useState(null); // { member } or { plan }
+  const [reloads, setReloads] = useState(0);
+  const [status, run, setStatus] = useAction();
+
+  useEffect(() => {
+    let current = true;
+    Promise.all([getMembers(memberPage), getPlans(planPage), getActivePlans()])
+      .then(([members, plans, activePlans]) => { if (current) setData({ members, plans, activePlans }); })
+      .catch(() => {
+        if (current) setStatus({ text: "Members could not be loaded. Reload the page to try again.", error: true });
+      });
+    return () => { current = false; };
+  }, [memberPage, planPage, reloads, setStatus]);
+
+  const remove = async (question, action, done) => {
+    if (!window.confirm(question)) return;
+    if (await run(action, done)) setReloads(n => n + 1);
+  };
+  const close = () => setEditing(null);
+  const saved = text => { close(); setStatus({ text }); setReloads(n => n + 1); };
+
+  if (!data) return status ? <Notice status={status} /> : <Loading />;
+  const { members, plans, activePlans } = data;
+
+  return (
+    <>
+      <header className="page-head">
+        <div className="stack">
+          <h1 className="title">Members</h1>
+          <p className="lede">{plural(members.totalElements, "member")} on {plural(plans.totalElements, "plan")}.</p>
+        </div>
+        <button type="button" className="btn btn-block" onClick={() => setEditing({ member: {} })}>Add a member</button>
+      </header>
+      <Notice status={status} />
+      <section className="panel" aria-label="Members">
+        {members.content.length === 0 ? <p className="empty">Members you add are listed here.</p> : (
+          <ul className="rows wide">
+            {members.content.map(m => (
+              <li key={m.id}>
+                <span className="item">{m.name}<small>{m.planName || "No plan"}, {m.phone}{m.active ? "" : ", inactive"}</small></span>
+                <span className="actions">
+                  <button type="button" className="btn-text" aria-label={`Edit ${m.name}`} onClick={() => setEditing({ member: m })}>Edit</button>
+                  <button type="button" className="btn-text" aria-label={`Delete ${m.name}`} onClick={() => remove(`Delete ${m.name}? Their visits and payments are deleted too.`, () => deleteMember(m.id), "Member deleted.")}>Delete</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Pager page={memberPage} totalPages={members.totalPages} onChange={setMemberPage} />
+      </section>
+      {isAdmin() ? (
+        <div className="row">
+          <span className="muted">Export all members</span>
+          <button type="button" className="btn-text" onClick={() => run(exportMembersToExcel)}>Excel</button>
+          <button type="button" className="btn-text" onClick={() => run(exportMembersToPdf)}>PDF</button>
+        </div>
+      ) : null}
+      <section className="panel">
+        <div className="panel-head">
+          <h2 className="subhead">Plans</h2>
+          <button type="button" className="btn-text" onClick={() => setEditing({ plan: {} })}>Add a plan</button>
+        </div>
+        {plans.content.length === 0 ? <p className="empty">Plans you add are listed here.</p> : (
+          <ul className="rows wide">
+            {plans.content.map(p => (
+              <li key={p.id}>
+                <span className="item">
+                  {p.name}, <span className="num">{rupees(p.price)}</span>
+                  <small>{plural(p.durationMonths, "month")}{p.description ? `, ${p.description}` : ""}{p.active ? "" : ", not offered"}</small>
+                </span>
+                <span className="actions">
+                  <button type="button" className="btn-text" aria-label={`Edit ${p.name} plan`} onClick={() => setEditing({ plan: p })}>Edit</button>
+                  <button type="button" className="btn-text" aria-label={`Delete ${p.name} plan`} onClick={() => remove(`Delete the ${p.name} plan?`, () => deletePlan(p.id), "Plan deleted.")}>Delete</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Pager page={planPage} totalPages={plans.totalPages} onChange={setPlanPage} />
+      </section>
+      {editing?.member ? <MemberForm member={editing.member} plans={activePlans} onClose={close} onSave={saved} /> : null}
+      {editing?.plan ? <PlanForm plan={editing.plan} onClose={close} onSave={saved} /> : null}
+    </>
   );
 }
 
