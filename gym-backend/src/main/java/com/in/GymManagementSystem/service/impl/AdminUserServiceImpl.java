@@ -6,6 +6,7 @@ import com.in.GymManagementSystem.exception.ResourceNotFoundException;
 import com.in.GymManagementSystem.repository.UserRepository;
 import com.in.GymManagementSystem.service.AdminUserService;
 import com.in.GymManagementSystem.service.AuditService;
+import com.in.GymManagementSystem.service.RefreshTokenService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +21,7 @@ import java.util.List;
 public class AdminUserServiceImpl implements AdminUserService {
 
     private final UserRepository userRepository;
+    private final RefreshTokenService refreshTokenService;
     private final AuditService auditService;
 
     @Override
@@ -65,6 +67,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
         user.setVerified(false);
         userRepository.save(user);
+        refreshTokenService.deleteByUserId(id);
 
         auditService.log("UNVERIFY_USER", "User", id, currentUsername(),
                 "Unverified user: " + user.getUsername());
@@ -83,6 +86,8 @@ public class AdminUserServiceImpl implements AdminUserService {
         }
 
         String deletedUsername = user.getUsername();
+        // Saved sessions point at the user, so they have to go first.
+        refreshTokenService.deleteByUserId(id);
         userRepository.delete(user);
 
         auditService.log("DELETE_USER", "User", id, currentUsername(),

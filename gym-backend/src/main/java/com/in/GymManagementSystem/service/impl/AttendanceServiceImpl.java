@@ -8,6 +8,7 @@ import com.in.GymManagementSystem.repository.AttendanceRepository;
 import com.in.GymManagementSystem.repository.MemberRepository;
 import com.in.GymManagementSystem.service.AttendanceService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +55,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "dashboard", allEntries = true)
     public AttendanceDTO createAttendance(AttendanceDTO attendanceDTO) {
         Member member = memberRepository.findById(attendanceDTO.getMemberId())
                 .orElseThrow(() -> new ResourceNotFoundException("Member not found"));
@@ -98,6 +100,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "dashboard", allEntries = true)
     public void deleteAttendance(Long id) {
         Attendance attendance = attendanceRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance record not found"));

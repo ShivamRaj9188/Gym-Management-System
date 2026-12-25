@@ -69,7 +69,7 @@ public class PlanServiceImpl implements PlanService {
 
     @Override
     @Transactional
-    @CacheEvict(value = "plans", allEntries = true)
+    @CacheEvict(value = {"plans", "members"}, allEntries = true)
     public PlanDTO updatePlan(Long id, PlanDTO planDTO) {
         Plan plan = planRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Plan not found"));

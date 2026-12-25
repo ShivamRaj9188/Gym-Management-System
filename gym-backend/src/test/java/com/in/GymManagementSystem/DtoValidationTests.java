@@ -166,4 +166,16 @@ class DtoValidationTests {
         Set<ConstraintViolation<PaymentDTO>> violations = validator.validate(validPayment);
         assertTrue(violations.isEmpty());
     }
+
+    @Test
+    void trainerDtoAcceptsTheSeededSpecialization() {
+        TrainerDTO trainer = TrainerDTO.builder()
+                .name("Sarah Johnson")
+                .specialization("Yoga & Cardio")
+                .email("sarah@gym.com")
+                .phone("9876543211")
+                .build();
+
+        assertTrue(validator.validate(trainer).isEmpty());
+    }
 }

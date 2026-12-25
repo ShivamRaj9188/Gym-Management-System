@@ -25,6 +25,8 @@ public class CustomUserDetailsService implements UserDetailsService {
         return new org.springframework.security.core.userdetails.User(
                 user.getUsername(),
                 user.getPassword(),
+                "ADMIN".equalsIgnoreCase(role) || user.isVerified(),
+                true, true, true,
                 List.of(new SimpleGrantedAuthority("ROLE_" + role))
         );
     }

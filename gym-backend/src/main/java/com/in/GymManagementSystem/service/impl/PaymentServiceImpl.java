@@ -10,6 +10,7 @@ import com.in.GymManagementSystem.repository.PaymentRepository;
 import com.in.GymManagementSystem.repository.PlanRepository;
 import com.in.GymManagementSystem.service.PaymentService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,6 +62,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "dashboard", allEntries = true)
     public PaymentDTO createPayment(PaymentDTO paymentDTO) {
         Member member = memberRepository.findById(paymentDTO.getMemberId())
                 .orElseThrow(() -> new ResourceNotFoundException("Member not found"));
@@ -96,6 +98,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "dashboard", allEntries = true)
     public PaymentDTO updatePaymentStatus(Long id, String status) {
         Payment payment = paymentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
@@ -111,6 +114,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "dashboard", allEntries = true)
     public void deletePayment(Long id) {
         Payment payment = paymentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
